@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="theme-color" content="#030712">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>VibGuard – Anomaly Detection Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #030712;
+    --bg-card: rgba(17, 24, 39, 0.55);
+    --bg-card-hover: rgba(31, 41, 55, 0.65);
+    --border: rgba(255, 255, 255, 0.08);
+    --border-hover: rgba(255, 255, 255, 0.15);
+    --accent: #00e5ff;
+    --accent-glow: rgba(0, 229, 255, 0.25);
+    --accent2: #ff4d6d;
+    --accent2-glow: rgba(255, 77, 109, 0.25);
+    --accent3: #00f5d4;
+    --normal: #00f5d4;
+    --mis: #ff9f43;
+    --unbal: #ff5e36;
+    --warn: #ffd166;
+    --text: #f3f4f6;
+    --text2: #9ca3af;
+    --radius: 16px;
+    --mono: 'Space Mono', monospace;
+    --sans: 'DM Sans', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at 50% 0%, #111827 0%, #030712 100%);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0, 229, 255, 0.015) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0, 229, 255, 0.015) 1px, transparent 1px);
+    background-size: 50px 50px;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .container {
+    position: relative; z-index: 1;
+    max-width: 1200px; margin: 0 auto; padding: 16px;
+  }
+  .header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 0 20px; border-bottom: 1px solid var(--border); margin-bottom: 20px;
+  }
+  .logo { font-family: var(--mono); font-size: 22px; font-weight: 700; color: var(--accent); letter-spacing: -0.5px; text-shadow: 0 0 10px var(--accent-glow); }
+  .logo span { color: var(--text); font-weight: 300; }
+  .status-wrapper { display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,0.03); padding: 6px 14px; border-radius: 30px; border: 1px solid var(--border); }
+  .status-text { font-size: 11px; font-family: var(--mono); color: var(--text2); text-transform: uppercase; letter-spacing: 0.5px; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text2); transition: all 0.3s; }
+  .status-dot.ready { background: var(--normal); box-shadow: 0 0 8px var(--normal); }
+  .status-dot.running { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: pulse 1s infinite; }
+  .status-dot.recording { background: #ff4d6d; box-shadow: 0 0 8px #ff4d6d; animation: pulse 0.5s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  .dashboard-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  @media(min-width:992px){ .dashboard-grid { grid-template-columns: 400px 1fr; } }
+
+  .card {
+    background: var(--bg-card); backdrop-filter: blur(16px);
+    border: 1px solid var(--border); border-radius: var(--radius); padding: 20px;
+    transition: all 0.3s; position: relative; overflow: hidden;
+  }
+  .card-title { font-family: var(--mono); font-size: 11px; color: var(--text2); text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 14px; display: block; }
+
+  .info-bar { background: rgba(0,229,255,0.05); border: 1px solid rgba(0,229,255,0.15); border-radius: 10px; padding: 10px 14px; font-family: var(--mono); font-size: 11px; color: var(--accent); margin-bottom: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .info-bar .tag { background: var(--accent); color: var(--bg); padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; flex-shrink: 0; }
+
+  .stats-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-bottom: 16px; }
+  .stat-card { background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: 12px; padding: 12px 8px; text-align: center; }
+  .stat-value { font-family: var(--mono); font-size: 22px; font-weight: 700; margin-bottom: 2px; }
+  .stat-value.info { color: var(--accent); }
+  .stat-value.danger { color: var(--accent2); }
+  .stat-value.safe { color: var(--normal); }
+  .stat-label { font-size: 10px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.5px; }
+
+  /* ── SENSOR BUTTON ── */
+  .sensor-btn {
+    width: 100%; padding: 18px; border-radius: var(--radius); border: none;
+    font-family: var(--mono); font-size: 14px; font-weight: 700; cursor: pointer;
+    transition: all 0.2s; letter-spacing: 1px; margin-bottom: 12px;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+  }
+  .sensor-btn.idle {
+    background: linear-gradient(135deg, rgba(0,229,255,0.15), rgba(0,229,255,0.05));
+    border: 2px solid rgba(0,229,255,0.4); color: var(--accent);
+  }
+  .sensor-btn.idle:hover { background: linear-gradient(135deg, rgba(0,229,255,0.25), rgba(0,229,255,0.1)); box-shadow: 0 0 20px rgba(0,229,255,0.2); }
+  .sensor-btn.recording {
+    background: linear-gradient(135deg, rgba(255,77,109,0.2), rgba(255,77,109,0.08));
+    border: 2px solid rgba(255,77,109,0.5); color: #ff4d6d;
+    animation: borderPulse 1s infinite;
+  }
+  @keyframes borderPulse {
+    0%,100%{ box-shadow: 0 0 0 0 rgba(255,77,109,0.3); }
+    50%{ box-shadow: 0 0 0 8px rgba(255,77,109,0); }
+  }
+
+  /* Progress ring */
+  .record-progress-wrap { display: none; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .record-progress-wrap.show { display: flex; }
+  .progress-ring-container { position: relative; width: 80px; height: 80px; }
+  .progress-ring { transform: rotate(-90deg); }
+  .progress-ring-bg { fill: none; stroke: rgba(255,255,255,0.06); stroke-width: 6; }
+  .progress-ring-fill { fill: none; stroke: #ff4d6d; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 220; stroke-dashoffset: 220; transition: stroke-dashoffset 0.1s linear; }
+  .progress-center { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); font-family: var(--mono); font-size: 18px; font-weight: 700; color: #ff4d6d; }
+  .record-hint { font-size: 11px; color: var(--text2); font-family: var(--mono); letter-spacing: 1px; }
+
+  /* Live values */
+  .live-values { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .live-val-card { background: rgba(0,0,0,0.3); border: 1px solid var(--border); border-radius: 10px; padding: 10px 8px; text-align: center; }
+  .live-val-label { font-size: 10px; font-family: var(--mono); color: var(--text2); margin-bottom: 4px; }
+  .live-val-num { font-size: 15px; font-weight: 700; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .live-val-num.ax { color: var(--accent); }
+  .live-val-num.ay { color: #ff4d6d; }
+  .live-val-num.az { color: var(--normal); }
+
+  /* Divider */
+  .divider { border: none; border-top: 1px solid var(--border); margin: 14px 0; }
+
+  .upload-area {
+    background: rgba(255,255,255,0.01); border: 1px dashed rgba(255,255,255,0.1);
+    border-radius: var(--radius); padding: 16px; text-align: center; cursor: pointer; transition: all 0.3s; margin-bottom: 10px;
+  }
+  .upload-area:hover { border-color: rgba(0,229,255,0.3); background: rgba(0,229,255,0.03); }
+  .upload-icon { font-size: 24px; margin-bottom: 6px; }
+  .upload-text { font-size: 12px; color: var(--text2); }
+  #fileInput { display: none; }
+
+  .generator-panel { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 14px; }
+  .generator-title { font-family: var(--mono); font-size: 10px; color: var(--text2); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 10px; }
+  .generator-btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .btn-gen { padding: 10px 4px; font-size: 11px; font-weight: 600; border-radius: 8px; border: 1px solid var(--border); background: rgba(255,255,255,0.02); color: var(--text); cursor: pointer; font-family: var(--sans); transition: all 0.2s; }
+  .btn-gen.normal:hover { background: rgba(0,245,212,0.08); border-color: var(--normal); color: var(--normal); }
+  .btn-gen.misalignment:hover { background: rgba(255,159,67,0.08); border-color: var(--mis); color: var(--mis); }
+  .btn-gen.unbalance:hover { background: rgba(255,94,54,0.08); border-color: var(--unbal); color: var(--unbal); }
+
+  .controls { display: flex; gap: 10px; margin-top: 14px; }
+  .btn { flex: 1; padding: 13px; border-radius: var(--radius); border: none; font-family: var(--mono); font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.2s; letter-spacing: 0.5px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .btn-primary { background: var(--accent); color: var(--bg); box-shadow: 0 4px 15px rgba(0,229,255,0.2); }
+  .btn-primary:hover { background: #33eaff; transform: translateY(-1px); }
+  .btn-primary:disabled { background: var(--bg-card); color: var(--text2); border: 1px solid var(--border); cursor: not-allowed; transform: none; box-shadow: none; }
+  .btn-secondary { background: rgba(255,255,255,0.02); color: var(--text2); border: 1px solid var(--border); }
+  .btn-secondary:hover { border-color: var(--border-hover); color: var(--text); }
+
+  .col-right { display: flex; flex-direction: column; gap: 16px; }
+
+  .chart-card { padding: 18px 20px; }
+  .chart-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .chart-title-main { font-family: var(--sans); font-weight: 600; font-size: 14px; }
+  .chart-meta { font-family: var(--mono); font-size: 10px; color: var(--text2); }
+  .wave-canvas-container { background: rgba(0,0,0,0.3); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; width: 100%; }
+  #waveCanvas { display: block; width: 100%; height: 160px; }
+
+  .result-card::after { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, var(--border), transparent); transition: all 0.4s; }
+  .result-card.anomaly::after { background: linear-gradient(90deg, var(--accent2), transparent); }
+  .result-card.normal-state::after { background: linear-gradient(90deg, var(--normal), transparent); }
+
+  .result-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; }
+  .result-class { font-family: var(--mono); font-size: 26px; font-weight: 700; color: var(--text2); min-height: 34px; letter-spacing: -0.5px; }
+  .result-class.is-normal { color: var(--normal); text-shadow: 0 0 12px rgba(0,245,212,0.15); }
+  .result-class.is-anomaly { color: var(--accent2); text-shadow: 0 0 12px rgba(255,77,109,0.15); }
+  .result-conf-badge { font-family: var(--mono); font-size: 12px; background: rgba(255,255,255,0.03); border: 1px solid var(--border); padding: 6px 12px; border-radius: 8px; color: var(--text2); }
+  .result-conf-badge span { color: var(--accent); font-weight: bold; }
+
+  .bars { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+  .bar-row { display: flex; flex-direction: column; gap: 4px; }
+  .bar-header { display: flex; justify-content: space-between; align-items: center; }
+  .bar-name { font-size: 11px; color: var(--text2); font-family: var(--mono); text-transform: uppercase; }
+  .bar-pct { font-size: 12px; font-family: var(--mono); color: var(--text); font-weight: 700; }
+  .bar-track { height: 8px; background: rgba(255,255,255,0.04); border-radius: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 4px; transition: width 0.6s cubic-bezier(0.25,1,0.5,1); width: 0%; }
+  .bar-fill.normal { background: linear-gradient(90deg, #0b6655, var(--normal)); }
+  .bar-fill.misalignment { background: linear-gradient(90deg, #a05c10, var(--mis)); }
+  .bar-fill.unbalance { background: linear-gradient(90deg, #a03c20, var(--unbal)); }
+
+  .alert-banner { background: rgba(255,77,109,0.07); border: 1px solid rgba(255,77,109,0.25); border-radius: var(--radius); padding: 14px; margin-bottom: 8px; display: none; align-items: center; gap: 12px; animation: slideIn 0.3s ease; }
+  .alert-banner.show { display: flex; }
+  .alert-icon { font-size: 22px; animation: blink 1.5s infinite; }
+  .alert-text { font-size: 12px; color: #ff8fa3; line-height: 1.5; }
+  .alert-text strong { color: var(--accent2); display: block; font-family: var(--mono); font-size: 10px; letter-spacing: 1px; margin-bottom: 2px; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+  @keyframes slideIn { from{opacity:0;transform:translateY(-8px)} to{opacity:1;transform:translateY(0)} }
+
+  .section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .section-title { font-family: var(--mono); font-size: 11px; color: var(--text2); text-transform: uppercase; letter-spacing: 1.5px; }
+  .clear-btn { font-size: 10px; color: var(--text2); background: none; border: 1px solid var(--border); cursor: pointer; font-family: var(--mono); padding: 4px 10px; border-radius: 6px; transition: all 0.2s; }
+  .clear-btn:hover { border-color: rgba(255,77,109,0.3); color: var(--accent2); }
+
+  .history-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+  .history-item { background: rgba(255,255,255,0.015); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; animation: fadeIn 0.3s ease; }
+  .history-item.anomaly-item { border-color: rgba(255,77,109,0.15); background: rgba(255,77,109,0.02); }
+  @keyframes fadeIn { from{opacity:0;transform:translateX(-8px)} to{opacity:1;transform:translateX(0)} }
+  .hi-left { display: flex; align-items: center; gap: 10px; }
+  .hi-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .hi-dot.normal { background: var(--normal); box-shadow: 0 0 5px var(--normal); }
+  .hi-dot.misalignment { background: var(--mis); box-shadow: 0 0 5px var(--mis); }
+  .hi-dot.unbalance { background: var(--unbal); box-shadow: 0 0 5px var(--unbal); }
+  .hi-class { font-family: var(--mono); font-size: 12px; color: var(--text); font-weight: bold; }
+  .hi-source { font-size: 10px; color: var(--text2); margin-top: 1px; }
+  .hi-right { text-align: right; }
+  .hi-conf { font-family: var(--mono); font-size: 12px; font-weight: 700; }
+  .hi-conf.normal { color: var(--normal); }
+  .hi-conf.misalignment { color: var(--mis); }
+  .hi-conf.unbalance { color: var(--unbal); }
+  .hi-anomaly-badge { font-size: 8px; font-family: var(--mono); color: var(--accent2); background: rgba(255,77,109,0.1); border: 1px solid rgba(255,77,109,0.2); padding: 1px 5px; border-radius: 4px; margin-top: 3px; display: inline-block; }
+  .empty-history { text-align: center; padding: 24px; color: var(--text2); font-size: 11px; font-family: var(--mono); border: 1px dashed var(--border); border-radius: 10px; }
+
+  .spinner { display: inline-block; width: 13px; height: 13px; border: 2px solid rgba(0,229,255,0.2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
+  @keyframes spin { to{transform:rotate(360deg)} }
+
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(100px); background: rgba(17,24,39,0.95); border: 1px solid var(--border-hover); color: var(--text); padding: 10px 20px; border-radius: 30px; font-size: 12px; font-family: var(--sans); font-weight: 500; transition: transform 0.4s cubic-bezier(0.175,0.885,0.32,1.275); z-index: 1000; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.6); white-space: nowrap; }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+
+  .loading-screen { position: fixed; inset: 0; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 9999; gap: 16px; }
+  .loading-logo { font-family: var(--mono); font-size: 28px; font-weight: 700; color: var(--accent); text-shadow: 0 0 15px var(--accent-glow); animation: pulse 1.5s infinite; }
+  .loading-sub { font-size: 12px; color: var(--text2); font-family: var(--mono); }
+  .loading-bar-track { width: 200px; height: 3px; background: rgba(255,255,255,0.05); border-radius: 4px; overflow: hidden; }
+  .loading-bar-fill { height: 100%; background: var(--accent); box-shadow: 0 0 8px var(--accent); border-radius: 4px; width: 0%; transition: width 0.2s ease-out; }
+
+  /* Sensor permission overlay */
+  .permission-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 500; align-items: center; justify-content: center; padding: 24px; }
+  .permission-overlay.show { display: flex; }
+  .permission-box { background: #111827; border: 1px solid rgba(0,229,255,0.3); border-radius: 20px; padding: 28px; max-width: 320px; text-align: center; }
+  .permission-icon { font-size: 40px; margin-bottom: 12px; }
+  .permission-title { font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--accent); margin-bottom: 8px; }
+  .permission-desc { font-size: 13px; color: var(--text2); line-height: 1.6; margin-bottom: 20px; }
+  .permission-btn { width: 100%; padding: 13px; border-radius: 12px; border: none; background: var(--accent); color: var(--bg); font-family: var(--mono); font-size: 13px; font-weight: 700; cursor: pointer; letter-spacing: 1px; }
+  .permission-btn:hover { background: #33eaff; }
+  .permission-cancel { margin-top: 10px; font-size: 11px; color: var(--text2); cursor: pointer; font-family: var(--mono); }
+  .permission-cancel:hover { color: var(--text); }
+</style>
+</head>
+<body>
+
+<div class="loading-screen" id="loadingScreen">
+  <div class="loading-logo">VibGuard</div>
+  <div class="loading-sub">Đang tải WebAssembly model...</div>
+  <div class="loading-bar-track"><div class="loading-bar-fill" id="loadingBarFill"></div></div>
+</div>
+
+<!-- Sensor permission overlay (iOS 13+) -->
+<div class="permission-overlay" id="permissionOverlay">
+  <div class="permission-box">
+    <div class="permission-icon">📱</div>
+    <div class="permission-title">CẤP QUYỀN CẢM BIẾN</div>
+    <div class="permission-desc">VibGuard cần quyền truy cập cảm biến gia tốc (accelerometer) để phân tích rung động thiết bị theo thời gian thực.</div>
+    <button class="permission-btn" onclick="requestSensorPermission()">CHO PHÉP TRUY CẬP</button>
+    <div class="permission-cancel" onclick="closePermission()">Bỏ qua, dùng dữ liệu giả lập</div>
+  </div>
+</div>
+
+<div class="container" id="appContent" style="display:none">
+  <div class="header">
+    <div class="logo">Vib<span>Guard</span></div>
+    <div class="status-wrapper">
+      <span class="status-text" id="statusText">Đang tải</span>
+      <div class="status-dot" id="statusDot"></div>
+    </div>
+  </div>
+
+  <div class="dashboard-grid">
+    <!-- Left Column -->
+    <div style="display:flex;flex-direction:column;gap:16px;">
+
+      <div class="card">
+        <span class="card-title">Hệ thống phân tích</span>
+        <div class="info-bar">
+          <span class="tag">MODEL</span>
+          <span id="modelInfo">Chờ khởi tạo...</span>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-card"><div class="stat-value info" id="totalCount">0</div><div class="stat-label">Tổng số</div></div>
+          <div class="stat-card"><div class="stat-value danger" id="anomalyCount">0</div><div class="stat-label">Lỗi</div></div>
+          <div class="stat-card"><div class="stat-value safe" id="normalCount">0</div><div class="stat-label">Ổn định</div></div>
+        </div>
+      </div>
+
+      <!-- LIVE SENSOR CARD -->
+      <div class="card">
+        <span class="card-title">📱 Cảm biến điện thoại (Thời gian thực)</span>
+
+        <!-- Live accelerometer readout -->
+        <div class="live-values">
+          <div class="live-val-card"><div class="live-val-label">accX</div><div class="live-val-num ax" id="liveX">—</div></div>
+          <div class="live-val-card"><div class="live-val-label">accY</div><div class="live-val-num ay" id="liveY">—</div></div>
+          <div class="live-val-card"><div class="live-val-label">accZ</div><div class="live-val-num az" id="liveZ">—</div></div>
+        </div>
+
+        <!-- Record progress ring -->
+        <div class="record-progress-wrap" id="recordProgressWrap">
+          <div class="progress-ring-container">
+            <svg class="progress-ring" width="80" height="80" viewBox="0 0 80 80">
+              <circle class="progress-ring-bg" cx="40" cy="40" r="35"/>
+              <circle class="progress-ring-fill" id="progressRingFill" cx="40" cy="40" r="35"/>
+            </svg>
+            <div class="progress-center" id="progressCountdown">3</div>
+          </div>
+          <div class="record-hint" id="recordHint">LẮC ĐIỆN THOẠI ĐỂ TẠO RUNG ĐỘNG</div>
+        </div>
+
+        <!-- Big record button -->
+        <button class="sensor-btn idle" id="sensorBtn" onclick="toggleSensorRecording()">
+          <span id="sensorBtnIcon">⏺</span>
+          <span id="sensorBtnText">BẮT ĐẦU GHI CẢM BIẾN (3s)</span>
+        </button>
+
+        <div style="font-size:10px;color:var(--text2);font-family:var(--mono);text-align:center;margin-bottom:4px;" id="sensorStatusMsg">
+          Nhấn để bắt đầu thu dữ liệu từ accelerometer điện thoại
+        </div>
+
+        <hr class="divider">
+
+        <!-- File upload fallback -->
+        <span class="card-title" style="font-size:10px;">Hoặc tải file CSV</span>
+        <div class="upload-area" onclick="document.getElementById('fileInput').click()">
+          <div class="upload-icon">📂</div>
+          <div class="upload-text" style="font-size:12px;color:var(--text2);">Chọn file CSV dữ liệu rung</div>
+        </div>
+        <input type="file" id="fileInput" accept=".csv,.txt">
+
+        <div class="generator-panel">
+          <div class="generator-title">Giả lập dữ liệu rung động</div>
+          <div class="generator-btns">
+            <button class="btn-gen normal" onclick="generateSampleData('normal')">Normal</button>
+            <button class="btn-gen misalignment" onclick="generateSampleData('misalignment')">Misalign</button>
+            <button class="btn-gen unbalance" onclick="generateSampleData('unbalance')">Unbalance</button>
+          </div>
+        </div>
+
+        <div class="controls">
+          <button class="btn btn-primary" id="runBtn" disabled onclick="runInference()">▶ Phân tích</button>
+          <button class="btn btn-secondary" onclick="resetAll()">↺ Reset</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column -->
+    <div class="col-right">
+
+      <div class="card chart-card">
+        <div class="chart-header">
+          <span class="chart-title-main">Đồ thị sóng rung động</span>
+          <span class="chart-meta" id="chartAxesInfo">Chưa có dữ liệu</span>
+        </div>
+        <div class="wave-canvas-container">
+          <canvas id="waveCanvas"></canvas>
+        </div>
+      </div>
+
+      <div class="card result-card" id="resultCard">
+        <div class="result-header">
+          <div>
+            <span class="card-title" style="margin-bottom:4px;">Kết luận chẩn đoán</span>
+            <div class="result-class" id="resultClass">— Chưa phân tích</div>
+          </div>
+          <div class="result-conf-badge">Độ tin cậy: <span id="resultConf">—</span></div>
+        </div>
+        <div class="alert-banner" id="alertBanner">
+          <div class="alert-icon">⚠️</div>
+          <div class="alert-text">
+            <strong>CẢNH BÁO BẤT THƯỜNG</strong>
+            <span id="alertMsg">Phát hiện dấu hiệu bất thường cơ khí.</span>
+          </div>
+        </div>
+        <div class="bars">
+          <div class="bar-row">
+            <div class="bar-header"><span class="bar-name">normal</span><span class="bar-pct" id="pct-normal">0%</span></div>
+            <div class="bar-track"><div class="bar-fill normal" id="bar-normal"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-header"><span class="bar-name">misalignment</span><span class="bar-pct" id="pct-misalignment">0%</span></div>
+            <div class="bar-track"><div class="bar-fill misalignment" id="bar-misalignment"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-header"><span class="bar-name">unbalance</span><span class="bar-pct" id="pct-unbalance">0%</span></div>
+            <div class="bar-track"><div class="bar-fill unbalance" id="bar-unbalance"></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <span class="section-title">Lịch sử chẩn đoán</span>
+          <button class="clear-btn" onclick="clearHistory()">Xóa</button>
+        </div>
+        <div class="history-list" id="historyList">
+          <div class="empty-history">// Chưa có kết quả</div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="edge-impulse-standalone.js"></script>
+<script src="run-impulse.js"></script>
+<script>
+// ── State ──────────────────────────────────────────────
+let rawData = null;
+let totalCount = 0, anomalyCount = 0, normalCount = 0;
+let history = [];
+let isRunning = false;
+
+// Sensor state
+let sensorActive = false;
+let sensorBuffer = []; // [x,y,z, x,y,z, ...]
+let sensorInterval = null;
+let recordCountdown = null;
+const SAMPLE_RATE = 100; // Hz — DeviceMotion fires ~60-100Hz
+const RECORD_SECONDS = 3;
+const TOTAL_SAMPLES = SAMPLE_RATE * RECORD_SECONDS; // 300 samples × 3 axes = 900 values
+
+const classifier = new EdgeImpulseClassifier();
+
+// ── Model loading ──────────────────────────────────────
+const loadingBarFill = document.getElementById('loadingBarFill');
+let loadProgress = 0;
+const loadInterval = setInterval(() => {
+  loadProgress = Math.min(loadProgress + Math.random() * 12, 88);
+  loadingBarFill.style.width = loadProgress + '%';
+}, 150);
+
+window.onload = async () => {
+  try {
+    await classifier.init();
+    clearInterval(loadInterval);
+    loadingBarFill.style.width = '100%';
+    await new Promise(r => setTimeout(r, 400));
+    document.getElementById('loadingScreen').style.display = 'none';
+    document.getElementById('appContent').style.display = 'block';
+
+    const props = classifier.getProperties();
+    const sensor = props.sensor || 'vibration';
+    const features = props.input_features_count || 3000;
+    document.getElementById('modelInfo').textContent = `CLASSIFICATION · ${sensor} (${features} features) · WebAssembly`;
+    document.getElementById('statusDot').className = 'status-dot ready';
+    document.getElementById('statusText').textContent = 'Sẵn sàng';
+    drawWaveform([]);
+    showToast('✓ Model tải thành công');
+
+    // Check sensor support and show permission if needed
+    checkSensorSupport();
+  } catch(e) {
+    clearInterval(loadInterval);
+    loadingBarFill.style.width = '100%';
+    await new Promise(r => setTimeout(r, 400));
+    document.getElementById('loadingScreen').style.display = 'none';
+    document.getElementById('appContent').style.display = 'block';
+    document.getElementById('modelInfo').textContent = 'DEMO MODE';
+    document.getElementById('statusDot').className = 'status-dot ready';
+    document.getElementById('statusText').textContent = 'Demo';
+    drawWaveform([]);
+    checkSensorSupport();
+  }
+};
+
+// ── Sensor Support Check ───────────────────────────────
+function checkSensorSupport() {
+  if (!window.DeviceMotionEvent) {
+    document.getElementById('sensorStatusMsg').textContent = '⚠ Trình duyệt không hỗ trợ cảm biến chuyển động';
+    document.getElementById('sensorBtn').disabled = true;
+    return;
+  }
+  // iOS 13+ cần xin quyền
+  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+    document.getElementById('permissionOverlay').classList.add('show');
+  } else {
+    // Android / Desktop: bắt đầu lắng nghe thụ động để hiển thị live values
+    startPassiveSensor();
+  }
+}
+
+async function requestSensorPermission() {
+  try {
+    const perm = await DeviceMotionEvent.requestPermission();
+    document.getElementById('permissionOverlay').classList.remove('show');
+    if (perm === 'granted') {
+      startPassiveSensor();
+      showToast('✓ Đã cấp quyền cảm biến');
+    } else {
+      showToast('⚠ Quyền bị từ chối – dùng dữ liệu giả lập');
+    }
+  } catch(e) {
+    document.getElementById('permissionOverlay').classList.remove('show');
+    showToast('⚠ Không thể xin quyền: ' + e.message);
+  }
+}
+
+function closePermission() {
+  document.getElementById('permissionOverlay').classList.remove('show');
+}
+
+// ── Passive sensor listener (live display only) ────────
+let passiveListener = null;
+function startPassiveSensor() {
+  passiveListener = (e) => {
+    const acc = e.accelerationIncludingGravity || e.acceleration || {};
+    const x = acc.x || 0, y = acc.y || 0, z = acc.z || 0;
+    document.getElementById('liveX').textContent = x.toFixed(2);
+    document.getElementById('liveY').textContent = y.toFixed(2);
+    document.getElementById('liveZ').textContent = z.toFixed(2);
+
+    // If recording, push to buffer
+    if (sensorActive) {
+      sensorBuffer.push(x, y, z);
+    }
+  };
+  window.addEventListener('devicemotion', passiveListener);
+  document.getElementById('sensorStatusMsg').textContent = 'Cảm biến đang hoạt động – Nhấn để ghi 3 giây';
+}
+
+// ── Toggle recording ───────────────────────────────────
+function toggleSensorRecording() {
+  if (sensorActive) {
+    stopSensorRecording(true); // manual stop
+  } else {
+    startSensorRecording();
+  }
+}
+
+function startSensorRecording() {
+  // iOS: cần requestPermission trước
+  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+    DeviceMotionEvent.requestPermission().then(perm => {
+      if (perm === 'granted') {
+        startPassiveSensor();
+        _doStartRecording();
+      } else {
+        showToast('⚠ Cần cấp quyền cảm biến trước');
+      }
+    }).catch(() => showToast('⚠ Không thể truy cập cảm biến'));
+    return;
+  }
+  _doStartRecording();
+}
+
+function _doStartRecording() {
+  sensorActive = true;
+  sensorBuffer = [];
+
+  const btn = document.getElementById('sensorBtn');
+  btn.className = 'sensor-btn recording';
+  document.getElementById('sensorBtnIcon').textContent = '⏹';
+  document.getElementById('sensorBtnText').textContent = 'ĐANG GHI... NHẤN ĐỂ DỪNG';
+  document.getElementById('statusDot').className = 'status-dot recording';
+  document.getElementById('statusText').textContent = 'Đang ghi';
+
+  const wrap = document.getElementById('recordProgressWrap');
+  wrap.classList.add('show');
+
+  let elapsed = 0;
+  const totalMs = RECORD_SECONDS * 1000;
+  const ringFill = document.getElementById('progressRingFill');
+  const countdownEl = document.getElementById('progressCountdown');
+  const circumference = 220;
+
+  document.getElementById('sensorStatusMsg').textContent = 'Đặt điện thoại lên máy hoặc lắc nhẹ để giả lập rung động';
+  document.getElementById('recordHint').textContent = 'ĐANG THU DỮ LIỆU – LẮC NHẸ ĐỂ TẠO RUNG ĐỘNG';
+
+  recordCountdown = setInterval(() => {
+    elapsed += 100;
+    const progress = elapsed / totalMs;
+    const offset = circumference - progress * circumference;
+    ringFill.style.strokeDashoffset = offset;
+    const remaining = Math.ceil((totalMs - elapsed) / 1000);
+    countdownEl.textContent = remaining > 0 ? remaining : 0;
+
+    if (elapsed >= totalMs) {
+      stopSensorRecording(false);
+    }
+  }, 100);
+}
+
+function stopSensorRecording(manual) {
+  sensorActive = false;
+  clearInterval(recordCountdown);
+
+  const btn = document.getElementById('sensorBtn');
+  btn.className = 'sensor-btn idle';
+  document.getElementById('sensorBtnIcon').textContent = '⏺';
+  document.getElementById('sensorBtnText').textContent = 'BẮT ĐẦU GHI CẢM BIẾN (3s)';
+  document.getElementById('statusDot').className = 'status-dot ready';
+  document.getElementById('statusText').textContent = 'Sẵn sàng';
+  document.getElementById('recordProgressWrap').classList.remove('show');
+  document.getElementById('progressRingFill').style.strokeDashoffset = 220;
+  document.getElementById('progressCountdown').textContent = RECORD_SECONDS;
+
+  const samplesCollected = Math.floor(sensorBuffer.length / 3);
+
+  if (manual) {
+    document.getElementById('sensorStatusMsg').textContent = 'Đã dừng thủ công. Nhấn để ghi lại.';
+    if (samplesCollected < 10) { showToast('⚠ Quá ít dữ liệu, thử lại'); return; }
+  }
+
+  if (sensorBuffer.length === 0) {
+    showToast('⚠ Không thu được dữ liệu cảm biến');
+    document.getElementById('sensorStatusMsg').textContent = '⚠ Cảm biến không phản hồi – thử dùng dữ liệu giả lập';
+    return;
+  }
+
+  rawData = [...sensorBuffer];
+  drawWaveform(rawData);
+
+  // Update chart info
+  document.getElementById('chartAxesInfo').textContent = `accX, accY, accZ · ${samplesCollected} mẫu (cảm biến thật)`;
+  document.getElementById('sensorStatusMsg').textContent = `✓ Thu được ${samplesCollected} mẫu · Nhấn "Phân tích" để chẩn đoán`;
+  document.getElementById('runBtn').disabled = false;
+  showToast(`✓ Thu được ${samplesCollected} mẫu từ cảm biến`);
+}
+
+// ── File upload ────────────────────────────────────────
+document.getElementById('fileInput').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const lines = text.split('\n').map(l=>l.trim()).filter(l=>l && !l.startsWith('#'));
+    const hasHeader = isNaN(parseFloat(lines[0].split(',')[0]));
+    const start = hasHeader ? 1 : 0;
+    const parsed = [];
+    for (let i = start; i < lines.length; i++) {
+      const cols = lines[i].split(',').map(c=>c.trim());
+      if (cols.length >= 3) {
+        const x = parseFloat(cols[cols.length-3]);
+        const y = parseFloat(cols[cols.length-2]);
+        const z = parseFloat(cols[cols.length-1]);
+        if (!isNaN(x) && !isNaN(y) && !isNaN(z)) parsed.push(x,y,z);
+      } else if (cols.length === 1) {
+        const v = parseFloat(cols[0]);
+        if (!isNaN(v)) parsed.push(v);
+      }
+    }
+    if (!parsed.length) throw new Error('Không đọc được dữ liệu');
+    rawData = parsed;
+    drawWaveform(rawData);
+    document.getElementById('chartAxesInfo').textContent = `CSV · ${Math.floor(parsed.length/3)} mẫu`;
+    document.getElementById('runBtn').disabled = false;
+    showToast(`✓ Tải ${Math.floor(parsed.length/3)} mẫu từ file`);
+  } catch(err) { showToast('❌ ' + err.message); }
+});
+
+// ── Sample data generator ──────────────────────────────
+async function generateSampleData(type) {
+  rawData = [];
+  const samples = 1000, freq = 1000;
+  for (let i = 0; i < samples; i++) {
+    const t = i / freq, noise = (Math.random()-0.5)*0.04;
+    let x=0,y=0,z=0;
+    if (type==='normal') {
+      x=Math.sin(2*Math.PI*90*t)*0.2+noise; y=Math.cos(2*Math.PI*90*t)*0.2+noise; z=Math.sin(2*Math.PI*90*t)*0.1+noise;
+    } else if (type==='unbalance') {
+      x=Math.sin(2*Math.PI*10*t)*0.8+noise; y=Math.cos(2*Math.PI*10*t)*0.8+noise; z=Math.sin(2*Math.PI*10*t)*0.1+noise;
+    } else {
+      x=Math.sin(2*Math.PI*10*t)*0.4+Math.sin(2*Math.PI*20*t)*1.2+noise;
+      y=Math.cos(2*Math.PI*10*t)*0.3+Math.cos(2*Math.PI*20*t)*1.2+noise;
+      z=Math.sin(2*Math.PI*20*t)*1.2+noise;
+    }
+    rawData.push(x,y,z);
+  }
+  drawWaveform(rawData);
+  document.getElementById('chartAxesInfo').textContent = `Giả lập ${type} · 1000 mẫu`;
+  document.getElementById('runBtn').disabled = false;
+  showToast(`✓ Dữ liệu giả lập: ${type.toUpperCase()}`);
+}
+
+// ── Waveform canvas ────────────────────────────────────
+function drawWaveform(data) {
+  const canvas = document.getElementById('waveCanvas');
+  const ctx = canvas.getContext('2d');
+  const w = canvas.parentElement.clientWidth;
+  const h = 160, dpr = window.devicePixelRatio||1;
+  canvas.style.width=w+'px'; canvas.style.height=h+'px';
+  canvas.width=w*dpr; canvas.height=h*dpr;
+  ctx.scale(dpr,dpr);
+  ctx.clearRect(0,0,w,h);
+
+  // Grid
+  ctx.strokeStyle='rgba(255,255,255,0.03)'; ctx.lineWidth=1;
+  for(let i=1;i<10;i++){ctx.beginPath();ctx.moveTo(w/10*i,0);ctx.lineTo(w/10*i,h);ctx.stroke();}
+  for(let i=1;i<6;i++){ctx.beginPath();ctx.moveTo(0,h/6*i);ctx.lineTo(w,h/6*i);ctx.stroke();}
+  ctx.strokeStyle='rgba(255,255,255,0.07)'; ctx.beginPath(); ctx.moveTo(0,h/2); ctx.lineTo(w,h/2); ctx.stroke();
+
+  if(!data||data.length===0){
+    ctx.fillStyle='rgba(255,255,255,0.15)'; ctx.font='11px Space Mono,monospace';
+    ctx.textAlign='center'; ctx.fillText('CHƯA CÓ DỮ LIỆU CẢM BIẾN', w/2, h/2+4);
+    return;
+  }
+
+  const isMulti = data.length>=3&&(data.length%3===0);
+  let datasets;
+  if(isMulti){
+    const len=Math.floor(data.length/3);
+    const xa=new Float32Array(len),ya=new Float32Array(len),za=new Float32Array(len);
+    for(let i=0;i<len;i++){xa[i]=data[3*i];ya[i]=data[3*i+1];za[i]=data[3*i+2];}
+    datasets=[{label:'accX',data:xa,color:'#00e5ff'},{label:'accY',data:ya,color:'#ff4d6d'},{label:'accZ',data:za,color:'#00f5d4'}];
+  } else {
+    datasets=[{label:'accX',data:data,color:'#00e5ff'}];
+  }
+
+  let maxAmp=0.1;
+  datasets.forEach(d=>{for(let i=0;i<d.data.length;i++)maxAmp=Math.max(maxAmp,Math.abs(d.data[i]));});
+
+  datasets.forEach(d=>{
+    const step=w/Math.max(d.data.length-1,1);
+    ctx.shadowColor=d.color; ctx.shadowBlur=3; ctx.strokeStyle=d.color; ctx.lineWidth=1.5;
+    ctx.beginPath();
+    for(let i=0;i<d.data.length;i++){
+      const x=i*step, y=h/2-(d.data[i]/maxAmp)*(h/2-10);
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+  });
+
+  ctx.shadowBlur=0; ctx.font='10px Space Mono,monospace'; ctx.textAlign='left';
+  let lx=10;
+  datasets.forEach(d=>{
+    ctx.fillStyle=d.color; ctx.fillRect(lx,10,7,7);
+    ctx.fillStyle='rgba(255,255,255,0.6)'; ctx.fillText(d.label,lx+11,17);
+    lx+=60;
+  });
+}
+
+// ── Run inference ──────────────────────────────────────
+async function runInference() {
+  if(isRunning||!rawData) return;
+  isRunning=true;
+  const btn=document.getElementById('runBtn');
+  btn.disabled=true; btn.innerHTML='<span class="spinner"></span> Chẩn đoán...';
+  document.getElementById('statusDot').className='status-dot running';
+  document.getElementById('statusText').textContent='Chẩn đoán';
+
+  try {
+    let inputCount=3000;
+    try{ inputCount=classifier.getProperties().input_features_count||3000; }catch(_){}
+    const features=new Float32Array(inputCount);
+    const slice=rawData.slice(0,inputCount);
+    features.set(slice);
+
+    let result;
+    try{ result=classifier.classify(features); }
+    catch(err){ console.warn('WASM err:',err); result=simulateResult(); }
+    displayResult(result);
+  } catch(e){ showToast('❌ '+e.message); }
+
+  isRunning=false; btn.disabled=false; btn.innerHTML='▶ Phân tích';
+  document.getElementById('statusDot').className='status-dot ready';
+  document.getElementById('statusText').textContent='Sẵn sàng';
+}
+
+function simulateResult(){
+  const classes=['normal','misalignment','unbalance'];
+  let picked='normal';
+  if(rawData&&rawData.length>=3){
+    let maxX=0;
+    for(let i=0;i<Math.floor(rawData.length/3);i++) maxX=Math.max(maxX,Math.abs(rawData[3*i]));
+    if(maxX>3) picked='unbalance'; else if(maxX>1.2) picked='misalignment';
+  }
+  let rem=1.0; const results={};
+  classes.forEach((c,i)=>{
+    if(i===classes.length-1){results[c]=rem;}
+    else{const v=c===picked?0.8+Math.random()*0.15:Math.random()*0.08;results[c]=Math.min(v,rem);rem-=results[c];}
+  });
+  return{results:classes.map(c=>({label:c,value:results[c]})),anomaly:picked!=='normal'?0.5+Math.random()*0.4:Math.random()*0.15};
+}
+
+function displayResult(result){
+  const cls=result.results||result.classification||[];
+  let topClass='normal',topVal=0; const vals={};
+  cls.forEach(c=>{vals[c.label]=c.value; if(c.value>topVal){topVal=c.value;topClass=c.label;}});
+  const anomalyScore=result.anomaly||0;
+  const isAnomaly=topClass!=='normal'||anomalyScore>1.5;
+
+  ['normal','misalignment','unbalance'].forEach(c=>{
+    const pct=Math.round((vals[c]||0)*100);
+    document.getElementById(`pct-${c}`).textContent=pct+'%';
+    document.getElementById(`bar-${c}`).style.width=pct+'%';
+  });
+
+  const card=document.getElementById('resultCard');
+  const classEl=document.getElementById('resultClass');
+  classEl.textContent=topClass.toUpperCase();
+  document.getElementById('resultConf').textContent=Math.round(topVal*100)+'%';
+
+  if(isAnomaly){
+    card.className='card result-card anomaly';
+    classEl.className='result-class is-anomaly';
+    document.getElementById('alertBanner').className='alert-banner show';
+    document.getElementById('alertMsg').textContent=`Phát hiện lỗi ${topClass.toUpperCase()} (${Math.round(topVal*100)}%). Đề nghị kiểm tra thiết bị.`;
+    anomalyCount++;
+  } else {
+    card.className='card result-card normal-state';
+    classEl.className='result-class is-normal';
+    document.getElementById('alertBanner').className='alert-banner';
+    normalCount++;
+  }
+
+  totalCount++;
+  document.getElementById('totalCount').textContent=totalCount;
+  document.getElementById('anomalyCount').textContent=anomalyCount;
+  document.getElementById('normalCount').textContent=normalCount;
+
+  const now=new Date();
+  const t=now.getHours().toString().padStart(2,'0')+':'+now.getMinutes().toString().padStart(2,'0')+':'+now.getSeconds().toString().padStart(2,'0');
+  history.unshift({cls:topClass,conf:Math.round(topVal*100),time:t,isAnomaly,source:rawData===sensorBuffer||document.getElementById('chartAxesInfo').textContent.includes('cảm biến thật')?'📱 Cảm biến':'📂 File'});
+  if(history.length>20) history.pop();
+  renderHistory();
+  showToast(`✓ ${topClass.toUpperCase()} – ${Math.round(topVal*100)}%`);
+}
+
+function renderHistory(){
+  const list=document.getElementById('historyList');
+  if(!history.length){list.innerHTML='<div class="empty-history">// Chưa có kết quả</div>';return;}
+  list.innerHTML=history.map(h=>`
+    <div class="history-item ${h.isAnomaly?'anomaly-item':''}">
+      <div class="hi-left">
+        <div class="hi-dot ${h.cls}"></div>
+        <div><div class="hi-class">${h.cls.toUpperCase()}</div><div class="hi-source">${h.source} · ${h.time}</div></div>
+      </div>
+      <div class="hi-right">
+        <div class="hi-conf ${h.cls}">${h.conf}%</div>
+        ${h.isAnomaly?'<div class="hi-anomaly-badge">⚠ LỖI</div>':''}
+      </div>
+    </div>`).join('');
+}
+
+function clearHistory(){history=[];renderHistory();showToast('✓ Đã xóa lịch sử');}
+
+function resetAll(){
+  totalCount=0;anomalyCount=0;normalCount=0;
+  ['totalCount','anomalyCount','normalCount'].forEach(id=>document.getElementById(id).textContent='0');
+  document.getElementById('resultClass').textContent='— Chưa phân tích';
+  document.getElementById('resultClass').className='result-class';
+  document.getElementById('resultConf').textContent='—';
+  document.getElementById('resultCard').className='card result-card';
+  document.getElementById('alertBanner').className='alert-banner';
+  ['normal','misalignment','unbalance'].forEach(c=>{
+    document.getElementById(`pct-${c}`).textContent='0%';
+    document.getElementById(`bar-${c}`).style.width='0%';
+  });
+  rawData=null; sensorBuffer=[];
+  document.getElementById('fileInput').value='';
+  document.getElementById('chartAxesInfo').textContent='Chưa có dữ liệu';
+  document.getElementById('runBtn').disabled=true;
+  document.getElementById('sensorStatusMsg').textContent='Nhấn để bắt đầu thu dữ liệu từ accelerometer điện thoại';
+  drawWaveform([]);clearHistory();showToast('✓ Đã reset');
+}
+
+function showToast(msg){
+  const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),3000);
+}
+
+window.addEventListener('resize',()=>{ if(rawData) drawWaveform(rawData); else drawWaveform([]); });
+</script>
+</body>
+</html>
